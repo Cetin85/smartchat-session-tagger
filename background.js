@@ -13,6 +13,16 @@ const STATIC_BRAND_MAP = {
   "c173adab-8a16-4833-a15b-fd305bc6e2e9": "brand71"
 };
 
+const BRAND_ASSIGNEE_MAP = {
+  "brand04": "712020:18529b57-dde2-4704-88b3-51df7e286a96",
+  "brand07": "712020:019fe58a-87e4-4844-a996-009d53eb8ef4",
+  "brand32": "712020:16b826a2-a513-4530-a8bd-4fa8dc5fbe90",
+  "brand41": "712020:18529b57-dde2-4704-88b3-51df7e286a96",
+  "brand89": "712020:10e18c95-c51c-4e3f-bb6c-decb32116957",
+  "brand14": "712020:16b826a2-a513-4530-a8bd-4fa8dc5fbe90",
+  "brand71": "712020:019fe58a-87e4-4844-a996-009d53eb8ef4"
+};
+
 const AppState = {
   phase: 'idle',       // idle | building_map | scraping_logs | done | error
   agentMap: {},        // { agent_id (uuid) -> brand_name }
@@ -106,6 +116,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       break;
     case 'download_csv':
       downloadCSV();
+      sendResponse({ ok: true });
+      break;
+    case 'create_jira_tickets':
+      createJiraTickets();
       sendResponse({ ok: true });
       break;
     case 'reset':
@@ -286,4 +300,123 @@ function resetState() {
   AppState.log = [];
   chrome.storage.session.set({ phase: 'idle' });
   sendToPopup({ type: 'state_sync', payload: safeState() });
+}
+
+// ── Jira Integration ──────────────────────────────────────────
+async function createJiraTickets() {
+  if (!AppState.results.length) {
+    addLog('⚠️  No data to create tickets.');
+    sendToPopup({ type: 'jira_done' }); // Re-enable button
+    return;
+  }
+
+  addLog('⏳ Loading Jira settings...');
+  const { jiraConfig } = await chrome.storage.local.get(['jiraConfig']);
+  if (!jiraConfig || !jiraConfig.url || !jiraConfig.email || !jiraConfig.token) {
+    addLog('❌ Jira settings missing! Please open settings (⚙️) and save your configuration.');
+    sendToPopup({ type: 'jira_done' });
+    return;
+  }
+
+  // Group by brand
+  const grouped = {};
+  for (const r of AppState.results) {
+    if (!grouped[r.brand]) grouped[r.brand] = [];
+    grouped[r.brand].push(r);
+  }
+
+  const brands = Object.keys(grouped);
+  addLog(`🚀 Opening tickets for ${brands.length} brands...`);
+
+  const authHeader = 'Basic ' + btoa(jiraConfig.email + ':' + jiraConfig.token);
+  let successCount = 0;
+  let failCount = 0;
+
+  for (const brand of brands) {
+    const sessions = grouped[brand];
+    
+    // Construct description
+    let description = 'The following sessions exceeded token limits:\n\n';
+    sessions.forEach(s => {
+      description += `• Date: ${s.date}\n  Session ID: ${s.session_id}\n  Message: ${s.message}\n\n`;
+    });
+
+    const payload = {
+      fields: {
+        project: { key: jiraConfig.project },
+        summary: `${brand} | Token Limit Exceeded Issue`,
+        description: description,
+        issuetype: { name: jiraConfig.issueType },
+        labels: [brand.replace(/\s+/g, '_')],
+        customfield_10001: "82e4ac61-72d3-4b3c-86f0-f9e9ae7f51bd", // Assigned to AI Support Team
+        parent: { key: "SC-119" } // Linked to Parent SC-119
+      }
+    };
+
+    if (BRAND_ASSIGNEE_MAP[brand]) {
+      payload.fields.assignee = { accountId: BRAND_ASSIGNEE_MAP[brand] };
+    }
+
+    try {
+      let res = await fetch(`${jiraConfig.url}/rest/api/2/issue`, {
+        method: 'POST',
+        headers: {
+          'Authorization': authHeader,
+          'Content-Type': 'application/json',
+          'Accept': 'application/json'
+        },
+        body: JSON.stringify(payload)
+      });
+
+      // Fallback: If assignment fails (Code 400), try creating WITHOUT assignee
+      if (res.status === 400 && payload.fields.assignee) {
+        addLog(`⚠️  Assignment failed for ${brand}, retrying without assignee...`);
+        delete payload.fields.assignee;
+        payload.fields.description = `(⚠️ Note: Automatic assignment failed)\n\n` + payload.fields.description;
+        
+        res = await fetch(`${jiraConfig.url}/rest/api/2/issue`, {
+          method: 'POST',
+          headers: {
+            'Authorization': authHeader,
+            'Content-Type': 'application/json',
+            'Accept': 'application/json'
+          },
+          body: JSON.stringify(payload)
+        });
+      }
+
+      if (res.ok) {
+        const data = await res.json();
+        addLog(`✅ Ticket created for ${brand}: ${data.key}`);
+        successCount++;
+      } else {
+        const errText = await res.text();
+        addLog(`❌ Failed to create ticket for ${brand}. Code: ${res.status}`);
+        
+        // Try to extract detailed error from Jira response
+        try {
+          const errObj = JSON.parse(errText);
+          if (errObj.errors) {
+            for (const [key, val] of Object.entries(errObj.errors)) {
+              addLog(`   👉 ${key}: ${val}`);
+            }
+          }
+          if (errObj.errorMessages && errObj.errorMessages.length > 0) {
+            addLog(`   👉 ${errObj.errorMessages.join(', ')}`);
+          }
+        } catch (e) {
+          addLog(`   👉 Detail: ${errText.slice(0, 100)}`);
+        }
+        
+        console.error('Jira API Error:', errText);
+        failCount++;
+      }
+    } catch (e) {
+      addLog(`❌ Network error for ${brand}: ${e.message}`);
+      failCount++;
+    }
+  }
+
+  addLog(`🎉 Jira process finished. Success: ${successCount}, Failed: ${failCount}`);
+  sendToPopup({ type: 'jira_done' });
 }

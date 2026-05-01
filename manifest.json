@@ -12,8 +12,10 @@
   ],
   "host_permissions": [
     "https://console.cloud.google.com/*",
-    "https://conversational-agents.cloud.google.com/*"
+    "https://conversational-agents.cloud.google.com/*",
+    "https://*.atlassian.net/*"
   ],
+  "options_page": "options.html",
   "background": {
     "service_worker": "background.js"
   },

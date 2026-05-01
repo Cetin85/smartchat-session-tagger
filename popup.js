@@ -56,6 +56,13 @@ function handleBackgroundMessage(msg) {
       renderPhase();
       renderDownloadButton();
       break;
+    case 'jira_done':
+      const jiraBtn = document.getElementById('btn-jira');
+      if(jiraBtn) {
+        jiraBtn.disabled = false;
+        jiraBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg> Create Jira Tickets';
+      }
+      break;
   }
 }
 
@@ -121,6 +128,16 @@ function bindButtons() {
 
   document.getElementById('btn-download').addEventListener('click', () => {
     chrome.runtime.sendMessage({ action: 'download_csv' });
+  });
+
+  document.getElementById('btn-settings').addEventListener('click', () => {
+    chrome.runtime.openOptionsPage();
+  });
+
+  document.getElementById('btn-jira').addEventListener('click', () => {
+    document.getElementById('btn-jira').disabled = true;
+    document.getElementById('btn-jira').innerHTML = 'Creating...';
+    chrome.runtime.sendMessage({ action: 'create_jira_tickets' });
   });
 
   document.getElementById('btn-reset').addEventListener('click', () => {
@@ -202,13 +219,18 @@ function renderProgress() {
 
 function renderDownloadButton() {
   const dlBtn = document.getElementById('btn-download');
+  const jiraBtn = document.getElementById('btn-jira');
   const startBtn = document.getElementById('btn-start');
   if (state.phase === 'done' && state.resultsCount > 0) {
     dlBtn.style.display = 'flex';
+    jiraBtn.style.display = 'flex';
+    jiraBtn.disabled = false;
+    jiraBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z"/></svg> Create Jira Tickets';
     startBtn.style.display = 'none';
     document.getElementById('result-count').textContent = state.resultsCount;
   } else {
     dlBtn.style.display = 'none';
+    jiraBtn.style.display = 'none';
     startBtn.style.display = 'flex';
   }
 }
