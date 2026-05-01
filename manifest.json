@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "SmartChat Session Tagger",
+  "version": "1.0.0",
+  "description": "Token limit exceeded log'larından session ID'leri toplayıp hangi brand'a ait olduğunu bulan ve CSV olarak indiren araç.",
+  "permissions": [
+    "tabs",
+    "activeTab",
+    "scripting",
+    "storage",
+    "downloads"
+  ],
+  "host_permissions": [
+    "https://console.cloud.google.com/*",
+    "https://conversational-agents.cloud.google.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": {
+      "128": "icons/icon128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://console.cloud.google.com/logs/*"],
+      "js": ["content_logs.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://conversational-agents.cloud.google.com/*"],
+      "js": ["content_agents.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
